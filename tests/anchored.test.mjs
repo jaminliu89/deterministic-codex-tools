@@ -232,3 +232,18 @@ test('uses GitHub Check Runs started_at and blocks missing freshness timestamps'
   assert.equal(blockedResult.reason,'CHECK_RUN_FRESHNESS_UNVERIFIABLE');
   assert.equal(blockedResult.releaseAuthorized,false);
 });
+
+
+test('blocks an older run that starts later from masking a newer failed CheckRun', async () => {
+  const f = fixture();
+  f.state.checks.check_runs = [
+    {id:3,started_at:'2026-11-23T10:00:00Z',name:'Trusted CI',head_sha:SHA,
+      status:'completed',conclusion:'failure',app:{id:APP}},
+    {id:2,started_at:'2026-11-23T11:00:00Z',name:'Trusted CI',head_sha:SHA,
+      status:'completed',conclusion:'success',app:{id:APP}}
+  ];
+  const result = await collectAnchoredEvidence({...policy,fetchImpl:f.fetchImpl});
+  assert.equal(result.status,'BLOCKED');
+  assert.equal(result.reason,'TRUSTED_CHECK_RUN_NOT_SUCCESSFUL');
+  assert.equal(result.releaseAuthorized,false);
+});
