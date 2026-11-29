@@ -244,6 +244,6 @@ test('blocks an older run that starts later from masking a newer failed CheckRun
   ];
   const result = await collectAnchoredEvidence({...policy,fetchImpl:f.fetchImpl});
   assert.equal(result.status,'BLOCKED');
-  assert.equal(result.reason,'TRUSTED_CHECK_RUN_NOT_SUCCESSFUL');
+  assert.equal(result.reason,'CHECK_RUN_FRESHNESS_AMBIGUOUS');
   assert.equal(result.releaseAuthorized,false);
 });
