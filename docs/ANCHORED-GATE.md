@@ -33,7 +33,7 @@ node scripts/anchored-gate.mjs --repo owner/name --pr 123
 - 当前 PR head SHA 上对应可信 App 的 required check 全部成功；用服务器分配的 CheckRun ID 与 `started_at` 相互校验运行顺序；二者顺序冲突（例如旧排队运行晚于新运行启动）一律 BLOCKED，不猜测哪次运行更新；相同开始时间才以 ID 作确定性 tie-break；缺失/无效时间一律 BLOCKED，不能依赖 CheckRun 对象不存在的 `created_at` 字段；
 - 至少一个非 PR 作者 reviewer 对当前 head SHA 的最新状态为 APPROVED。
 
-Ruleset-only 策略暂不接受，返回 BLOCKED；后续必须单独实现 ruleset 规则、bypass actor 和继承策略解析，不能把 rulesets 列表为空当作 branch protection。
+每次评估还必须读取仓库与继承的 Rulesets（`GET /repos/{owner}/{repo}/rulesets?includes_parents=true`）并完整分页。当前版本尚未解释 ruleset target、enforcement、rules 与 bypass actors，因此**只要存在任一仓库/组织/企业继承 ruleset 就 BLOCKED**；Rulesets API 403、超时或分页不完整同样 BLOCKED。只有完整读取结果为空时才继续 classic branch protection 判定。后续若实现 Ruleset 支持，必须逐项解析目标分支、enforcement、bypass actors 和继承来源，不能把 rulesets 列表为空当作 branch protection。
 
 ## 结果语义
 
@@ -41,7 +41,7 @@ Ruleset-only 策略暂不接受，返回 BLOCKED；后续必须单独实现 rule
 - `REMOTE_POLICY_MATCHED_NOT_RELEASE_AUTHORIZED`：本次只读采集到的远端事实满足输入策略。
 - 所有结果都固定 `releaseAuthorized: false`。当前 Node CLI 无法证明自身由可信默认分支身份执行，也不签名结果；因此不能单独作为 required check、merge gate 或生产发布授权。
 
-## 当前仓库已知状态（2026-11-23）
+## 当前仓库已知状态（2026-11-30）
 
 此前读取 DCT main 分支元数据得到 `protected=false`、required-check enforcement `off`；详细 protection endpoint 对当前连接器仍返回 403。故当前真实状态为 **BLOCKED**。即使采集器和测试通过，也不能替代仓库管理员启用服务端保护与独立只读身份验证。
 
