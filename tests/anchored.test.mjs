@@ -29,11 +29,12 @@ function fixture(overrides={}) {
   const checks = { total_count:1, check_runs:[{id:1,started_at:'2026-11-23T10:00:00Z',name:'Trusted CI',head_sha:SHA,
     status:'completed',conclusion:'success',app:{id:APP}}] };
   const reviews = [{id:1,user:{login:'reviewer'},state:'APPROVED',commit_id:SHA,submitted_at:'2026-11-23T10:00:00Z'}];
+  const rulesets = [];
   const payloads = new Map([
     ['/pulls/7',pr], ['/branches/main',branch], ['/branches/main/protection',protection],
-    ['/commits/'+SHA+'/check-runs',checks], ['/pulls/7/reviews',reviews]
+    ['/commits/'+SHA+'/check-runs',checks], ['/pulls/7/reviews',reviews], ['/rulesets',rulesets]
   ]);
-  const state = {pr,branch,protection,checks,reviews};
+  const state = {pr,branch,protection,checks,reviews,rulesets};
   const fetchImpl = async (url) => {
     const path = new URL(url).pathname.replace('/repos/acme/tool','');
     if (overrides.httpStatus && path === overrides.httpStatus.path) return response({}, {status:overrides.httpStatus.status});
@@ -43,6 +44,7 @@ function fixture(overrides={}) {
     if (path === '/branches/main/protection') payload = state.protection;
     if (path === '/commits/'+SHA+'/check-runs') payload = {total_count:state.checks.check_runs.length,check_runs:state.checks.check_runs};
     if (path === '/pulls/7/reviews') payload = state.reviews;
+    if (path === '/rulesets') payload = state.rulesets;
     return response(payload);
   };
   return { fetchImpl, state };
@@ -245,5 +247,49 @@ test('blocks an older run that starts later from masking a newer failed CheckRun
   const result = await collectAnchoredEvidence({...policy,fetchImpl:f.fetchImpl});
   assert.equal(result.status,'BLOCKED');
   assert.equal(result.reason,'CHECK_RUN_FRESHNESS_AMBIGUOUS');
+  assert.equal(result.releaseAuthorized,false);
+});
+
+
+test('blocks repository and inherited rulesets until rules and bypass actors are supported', async () => {
+  const f = fixture();
+  f.state.rulesets = [{id:42,name:'inherited-required-checks',source_type:'Organization',bypass_actors:[]}];
+  const requested = [];
+  const wrapped = async (url,opts) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith('/rulesets')) requested.push(parsed);
+    return f.fetchImpl(url,opts);
+  };
+  const result = await collectAnchoredEvidence({...policy,fetchImpl:wrapped});
+  assert.equal(requested.length,1);
+  assert.equal(requested[0].searchParams.get('includes_parents'),'true');
+  assert.equal(result.status,'BLOCKED');
+  assert.equal(result.reason,'RULESETS_PRESENT_UNSUPPORTED');
+  assert.equal(result.releaseAuthorized,false);
+});
+
+test('blocks when ruleset evidence is unreadable', async () => {
+  const f = fixture();
+  const wrapped = async (url,opts) => {
+    if (new URL(url).pathname.endsWith('/rulesets')) return response({}, {status:403});
+    return f.fetchImpl(url,opts);
+  };
+  const result = await collectAnchoredEvidence({...policy,fetchImpl:wrapped});
+  assert.equal(result.status,'BLOCKED');
+  assert.equal(result.reason,'REMOTE_API_403');
+  assert.equal(result.releaseAuthorized,false);
+});
+
+test('blocks incomplete ruleset pagination', async () => {
+  const f = fixture();
+  const wrapped = async (url,opts) => {
+    if (new URL(url).pathname.endsWith('/rulesets')) {
+      return response(Array.from({length:100},(_,i)=>({id:i+1,name:'rule-'+i})));
+    }
+    return f.fetchImpl(url,opts);
+  };
+  const result = await collectAnchoredEvidence({...policy,fetchImpl:wrapped});
+  assert.equal(result.status,'BLOCKED');
+  assert.equal(result.reason,'REMOTE_PAGINATION_INCOMPLETE');
   assert.equal(result.releaseAuthorized,false);
 });
